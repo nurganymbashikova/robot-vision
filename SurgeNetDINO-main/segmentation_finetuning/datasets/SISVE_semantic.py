@@ -9,15 +9,17 @@ from torchvision.transforms.v2 import functional as F
 
 from datasets.lightning_data_module import LightningDataModule
 from datasets.transforms import Transforms
+from datasets.surgical_degradation import SurgicalDegradation
 
 
 NUM_CLASSES = 32
 
 
 class SISVEDataset(Dataset):
-    def __init__(self, root, split, transforms=None):
+    def __init__(self, root, split, transforms=None, degradation=None):
         self.root = Path(root)
         self.transforms = transforms
+        self.degradation = degradation
 
         csv_path = self.root / "data/sisve/splits" / f"{split}.csv"
 
@@ -34,7 +36,12 @@ class SISVEDataset(Dataset):
         mask_path = self.root / sample["mask"]
 
         with Image.open(image_path) as file:
-            image = tv_tensors.Image(file.convert("RGB"))
+            rgb = file.convert("RGB")
+            if self.degradation is not None:
+                rgb = self.degradation(rgb)
+                if not isinstance(rgb, Image.Image):
+                    rgb = Image.fromarray(rgb)
+            image = tv_tensors.Image(rgb)
 
         with Image.open(mask_path) as file:
             mask = tv_tensors.Mask(file, dtype=torch.long)
@@ -81,6 +88,10 @@ class SISVESemantic(LightningDataModule):
         color_jitter_enabled=True,
         scale_range=(0.5, 2.0),
         check_empty_targets=True,
+        robust_training: bool = False,
+        clean_prob: float = 0.4,
+        smoke_prob: float = 0.3,
+        blood_prob: float = 0.3,
     ):
         super().__init__(
             path=path,
@@ -93,6 +104,11 @@ class SISVESemantic(LightningDataModule):
 
         self.save_hyperparameters(ignore=["_class_path"])
 
+        self.degradation = (
+            SurgicalDegradation(path, clean_prob, smoke_prob, blood_prob)
+            if robust_training else None
+        )
+
         self.transforms = Transforms(
             img_size=img_size,
             color_jitter_enabled=color_jitter_enabled,
@@ -101,7 +117,8 @@ class SISVESemantic(LightningDataModule):
 
     def setup(self, stage=None):
         self.train_dataset = SISVEDataset(
-            self.path, "train", transforms=self.transforms
+            self.path, "train", transforms=self.transforms,
+            degradation=self.degradation
         )
         self.val_dataset = SISVEDataset(
             self.path, "val"

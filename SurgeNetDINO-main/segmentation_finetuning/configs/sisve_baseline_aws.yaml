@@ -1,0 +1,43 @@
+trainer:
+  accelerator: gpu
+  devices: 1
+  precision: 16-mixed
+  max_epochs: 10
+  limit_train_batches: 1.0
+  limit_val_batches: 1.0
+  num_sanity_val_steps: 0
+  default_root_dir: results/baseline_aws
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      save_dir: results/baseline_aws
+      name: baseline
+  log_every_n_steps: 10
+model:
+  class_path: training.mask_classification_semantic.MaskClassificationSemantic
+  init_args:
+    attn_mask_annealing_enabled: false
+    lr: 1e-4
+    network:
+      class_path: models.eomt.EoMT
+      init_args:
+        num_q: 32
+        encoder:
+          class_path: models.vit.ViT
+          init_args:
+            backbone_name: dinov3_vitl16
+            patch_size: 16
+            pretrained_weights: https://huggingface.co/rlpddejong/SurgeNetXL_DINOv1-v3/resolve/main/DINOv3_ViTl16_size336_SurgeNetXL.pth
+    warmup_steps:
+    - 100
+    - 200
+data:
+  class_path: datasets.SISVE_semantic.SISVESemantic
+  init_args:
+    img_size:
+    - 336
+    - 336
+    batch_size: 4
+    num_workers: 4
+    num_classes: 32
+    robust_training: false
